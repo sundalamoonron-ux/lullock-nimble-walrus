@@ -72,7 +72,8 @@ function runGame() {
     const events = lullock.step(STEP, input.direction(), input.takeDrag());
     if (events & EVENT_SETTLED) {
       audio.ensure();
-      audio.chime();
+      // The chime is the next step of the settling lullaby, one note per firefly home.
+      audio.chime(lullock.state.settledCount);
       const home = lullock.state.settledCount;
       announce(home === 8 ? 'Every firefly home. Settle in…' : `${home} of eight fireflies home.`);
     }
