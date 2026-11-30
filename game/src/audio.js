@@ -1,9 +1,13 @@
 // Sound, made and not fetched: a soft two-note hum that quiets as the night
-// deepens, and a single low chime when a firefly settles. Everything is an
-// oscillator the page builds itself, so the game needs no audio files and no
-// network. The context only starts after the player's first gesture, as the
-// browser requires, and stays silent until then.
-import { HUM_START } from './config.js';
+// deepens, and a chime when a firefly settles. Everything is an oscillator the
+// page builds itself, so the game needs no audio files and no network. The
+// context only starts after the player's first gesture, as the browser
+// requires, and stays silent until then.
+//
+// v2: the chime is no longer one fixed note. Each firefly that comes home
+// plays the next step of a slow eight-note lullaby, descending as the night
+// deepens, so the sound itself winds the session down.
+import { HUM_START, LULLABY } from './config.js';
 
 export function createAudio() {
   let context = null;
@@ -53,14 +57,19 @@ export function createAudio() {
     humGain.gain.setTargetAtTime(muted ? 0 : level, context.currentTime, 0.4);
   }
 
-  /** One soft chime, a low sine that blooms and fades over a slow second. */
-  function chime() {
+  /**
+   * One soft chime: the `step`-th note of the settling lullaby (1 is the first
+   * firefly home), a low sine that blooms and fades over a slow second, easing
+   * down a fourth as it fades.
+   */
+  function chime(step) {
     if (!context || !master) return;
+    const note = LULLABY[Math.max(0, Math.min(LULLABY.length - 1, (step || 1) - 1))];
     const now = context.currentTime;
     const voice = context.createOscillator();
     voice.type = 'sine';
-    voice.frequency.setValueAtTime(659.25, now);
-    voice.frequency.exponentialRampToValueAtTime(523.25, now + 1.1);
+    voice.frequency.setValueAtTime(note, now);
+    voice.frequency.exponentialRampToValueAtTime(note * 0.75, now + 1.1);
     const gain = context.createGain();
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(muted ? 0 : 0.16, now + 0.08);
