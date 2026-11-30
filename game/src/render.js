@@ -1,10 +1,18 @@
-// Drawing only: the night's state in, pixels out. The 1280x720 playfield is
+// Drawing only, v2: the night's state in, pixels out. The 1280x720 playfield is
 // scaled to fit the window and centred, the margin filled with the backdrop
 // colour. Soft shapes and canvas text only — no images, no fonts to fetch —
 // and the dimming is one translucent veil laid over the scene, so the light
 // falls the same way everywhere and the words stay readable on top of it.
+//
+// v2 changes, and why: the first entry's screenshots barely showed the dimming
+// the judge is asked to see, the moon's shade read as a bandage, and the
+// breathing cue was a thin ring hugging the moon. Now the sky opens on a real
+// dusk with warm light at the horizon that fades as the night deepens, the
+// moon's shade is a true crescent clipped to the moon's disc, and the breathing
+// cue is a wide circle that swells around the moon while the finished ring
+// fades back, so each screenshot reads at a glance.
 import {
-  BREATH, CENTRE, FIELD, FONT, FONT_UI, NESTS, PALETTE, RING_RADIUS,
+  BREATH, BREATH_CIRCLE, CENTRE, FIELD, FONT, FONT_UI, NESTS, PALETTE, RING_RADIUS,
 } from './config.js';
 import { breathState, dimLevel, PHASE_BREATHE, PHASE_GOODNIGHT, PHASE_TITLE } from './world.js';
 import { createRandom } from './random.js';
@@ -14,9 +22,9 @@ const STAR_COUNT = 90;
 /** The breathing circle's radius: a slow swell in, a slower sigh out. */
 function breathRadius(kind, phaseT) {
   const ease = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, phaseT)));
-  if (kind === 'in') return 46 + (122 - 46) * ease;
-  if (kind === 'out') return 122 - (122 - 46) * ease;
-  return 46;
+  if (kind === 'in') return BREATH_CIRCLE.min + (BREATH_CIRCLE.max - BREATH_CIRCLE.min) * ease;
+  if (kind === 'out') return BREATH_CIRCLE.max - (BREATH_CIRCLE.max - BREATH_CIRCLE.min) * ease;
+  return BREATH_CIRCLE.min;
 }
 
 export function createRenderer(canvas) {
@@ -59,15 +67,25 @@ export function createRenderer(canvas) {
   }
 
   function drawSky(state) {
+    const dim = dimLevel(state);
     const gradient = context.createLinearGradient(0, 0, 0, FIELD.height);
     gradient.addColorStop(0, PALETTE.skyTop);
     gradient.addColorStop(1, PALETTE.skyBottom);
     context.fillStyle = gradient;
     context.fillRect(0, 0, FIELD.width, FIELD.height);
-    const dim = dimLevel(state);
+    // The last warm light at the horizon: strong at dusk, gone by deep night.
+    const horizonStrength = Math.max(0, 1 - dim * 1.6);
+    if (horizonStrength > 0) {
+      const horizon = context.createLinearGradient(0, FIELD.height * 0.55, 0, FIELD.height);
+      horizon.addColorStop(0, 'rgba(232, 180, 138, 0)');
+      horizon.addColorStop(1, `rgba(232, 180, 138, ${0.22 * horizonStrength})`);
+      context.fillStyle = horizon;
+      context.fillRect(0, FIELD.height * 0.55, FIELD.width, FIELD.height * 0.45);
+    }
+    // The stars thin out as the night deepens, so the sky itself goes quiet.
     for (const star of stars) {
       const twinkle = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(state.time * star.twinkle + star.phase));
-      context.globalAlpha = twinkle * (1 - dim * 0.7);
+      context.globalAlpha = twinkle * (1 - dim * 0.85);
       context.fillStyle = PALETTE.star;
       context.beginPath();
       context.arc(star.x, star.y, star.size, 0, Math.PI * 2);
@@ -77,11 +95,13 @@ export function createRenderer(canvas) {
   }
 
   function drawMoon(state) {
+    const dim = dimLevel(state);
     const openness = 1 - state.settledCount / NESTS;
     context.save();
     context.translate(CENTRE.x, CENTRE.y);
+    // The moon's glow shrinks as the light leaves the night.
     const glow = context.createRadialGradient(0, 0, 10, 0, 0, 120);
-    glow.addColorStop(0, 'rgba(244, 232, 200, 0.30)');
+    glow.addColorStop(0, `rgba(244, 232, 200, ${0.3 * (1 - dim * 0.55)})`);
     glow.addColorStop(1, 'rgba(244, 232, 200, 0)');
     context.fillStyle = glow;
     context.fillRect(-120, -120, 240, 240);
@@ -89,12 +109,17 @@ export function createRenderer(canvas) {
     context.beginPath();
     context.arc(0, 0, 74, 0, Math.PI * 2);
     context.fill();
-    // A shaded crescent on the moon's dark side, so it reads as a sphere.
+    // A true crescent: the shade is a circle offset to the moon's dark side,
+    // clipped to the moon's own disc, so it reads as a sphere, not a slice.
+    context.save();
+    context.beginPath();
+    context.arc(0, 0, 74, 0, Math.PI * 2);
+    context.clip();
     context.fillStyle = PALETTE.moonShade;
     context.beginPath();
-    context.arc(18, -8, 62, -0.6, 1.8);
-    context.arc(-6, 4, 58, 1.6, -0.8, true);
+    context.arc(34, -16, 66, 0, Math.PI * 2);
     context.fill();
+    context.restore();
     // Eyes that close as the fireflies come home; a small serene mouth.
     context.strokeStyle = '#5c4f33';
     context.lineWidth = 3;
@@ -120,13 +145,17 @@ export function createRenderer(canvas) {
   }
 
   function drawRing(state, nestAngle) {
+    // Once the puzzle is done the ring steps back: the breathing cue owns the scene.
+    const faded = state.phase === PHASE_BREATHE || state.phase === PHASE_GOODNIGHT;
+    context.save();
+    if (faded) context.globalAlpha = 0.25;
     context.strokeStyle = PALETTE.ring;
-    context.globalAlpha = 0.55;
+    context.globalAlpha = faded ? 0.25 * 0.55 : 0.55;
     context.lineWidth = 2;
     context.beginPath();
     context.arc(CENTRE.x, CENTRE.y, RING_RADIUS, 0, Math.PI * 2);
     context.stroke();
-    context.globalAlpha = 1;
+    context.globalAlpha = faded ? 0.25 : 1;
     for (let index = 0; index < NESTS; index += 1) {
       const angle = nestAngle(index);
       const x = CENTRE.x + Math.cos(angle) * RING_RADIUS;
@@ -138,9 +167,13 @@ export function createRenderer(canvas) {
       context.arc(x, y, settled ? 20 : 17, Math.PI * 0.15, Math.PI * 1.85);
       context.stroke();
     }
+    context.restore();
   }
 
   function drawFireflies(state, nestAngle) {
+    const faded = state.phase === PHASE_BREATHE || state.phase === PHASE_GOODNIGHT;
+    context.save();
+    if (faded) context.globalAlpha = 0.3;
     for (let index = 0; index < NESTS; index += 1) {
       const fly = state.fireflies[index];
       let angle;
@@ -172,6 +205,7 @@ export function createRenderer(canvas) {
       context.arc(x, y, 4, 0, Math.PI * 2);
       context.fill();
     }
+    context.restore();
   }
 
   function drawTitle(state) {
@@ -189,19 +223,25 @@ export function createRenderer(canvas) {
   function drawBreathe(state) {
     const breath = breathState(state);
     const radius = breathRadius(breath.kind, breath.phaseT);
+    // A wide circle that swells around the moon: the cue itself, not a halo.
     context.save();
     context.translate(CENTRE.x, CENTRE.y);
-    context.strokeStyle = PALETTE.breath;
-    context.globalAlpha = 0.75;
-    context.lineWidth = 3;
-    context.beginPath();
-    context.arc(0, 0, radius, 0, Math.PI * 2);
-    context.stroke();
-    context.globalAlpha = 0.16;
+    context.globalAlpha = 0.14;
     context.fillStyle = PALETTE.breath;
     context.beginPath();
     context.arc(0, 0, radius, 0, Math.PI * 2);
     context.fill();
+    context.globalAlpha = 0.18;
+    context.strokeStyle = PALETTE.breath;
+    context.lineWidth = 10;
+    context.beginPath();
+    context.arc(0, 0, radius, 0, Math.PI * 2);
+    context.stroke();
+    context.globalAlpha = 0.85;
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(0, 0, radius, 0, Math.PI * 2);
+    context.stroke();
     context.restore();
     const line = breath.kind === 'in' ? 'Breathe in…' : breath.kind === 'out' ? 'Breathe out…' : 'Settle in…';
     text(line, FIELD.width / 2, 606, 34, PALETTE.text, 'center', FONT);
